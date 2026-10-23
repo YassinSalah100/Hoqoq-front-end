@@ -22,5 +22,5 @@ export function useLinkToken() {
     if (location.search) navigate(location.pathname, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  return token
-}
+  return token                    
+}    
