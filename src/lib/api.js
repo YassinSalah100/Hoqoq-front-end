@@ -199,6 +199,14 @@ async function request(path, { method = 'GET', body, headers, isForm, skipAuthRe
       message = message.split(' | ')[0].trim()
     }
     if (res.status === 402) message = 'اشتراك المكتب غير مفعّل أو منتهي.'
+    // 413 can come from the backend (multer limit / storage quota) or from the
+    // reverse proxy in front of it, whose body isn't JSON and carries no message.
+    if (res.status === 413) {
+      message =
+        typeof payload?.message === 'string' && /[؀-ۿ]/.test(payload.message)
+          ? message
+          : 'حجم الملف أكبر من المسموح به أو تم تجاوز مساحة التخزين'
+    }
     if (res.status === 403) message = 'غير مصرح لك بالوصول إلى هذا القسم.'
     if (res.status >= 500) message = 'حدث خطأ في الخادم، الرجاء المحاولة لاحقاً'
     throw new ApiError(message, res.status, payload)
@@ -357,7 +365,7 @@ export const employeesApi = {
 export const casesApi = {
   create: (data) => post('/cases', data),
   list: () => get('/cases'),
-  get: (id) => get(`/cases/${id}`),
+  get: (id) => get(`/cases/${id}`), 
   update: (id, data) => patch(`/cases/${id}`, data),
   archive: (id) => patch(`/cases/${id}/archive`), // Cases are never deleted (BR-012)
   // outcomeText is required by the backend when closing (status === 'CLOSED').
@@ -448,11 +456,25 @@ export const settingsApi = {
 // URL the caller can drop straight into <img src>. Returns null on any
 // failure (no logo uploaded yet, 403, network error, ...) so callers can
 // fall back to a placeholder instead of showing a broken image icon.
+// GET with the Bearer token; on a 401 it refreshes the session once and
+// retries, so an expired access token doesn't silently break images/downloads.
+async function authedFetch(url) {
+  const send = () => fetch(url, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} })
+  let res = await send()
+  if (res.status === 401 && refreshToken) {
+    try {
+      await refreshAccessToken()
+      res = await send()
+    } catch (err) {
+      if (!isNetworkError(err)) onUnauthorized?.()
+    }
+  }
+  return res
+}
+
 export async function fetchAuthedImageUrl(url) {
   try {
-    const res = await fetch(url, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    })
+    const res = await authedFetch(url)
     if (!res.ok) return null
     const blob = await res.blob()
     return URL.createObjectURL(blob)
@@ -463,9 +485,7 @@ export async function fetchAuthedImageUrl(url) {
 
 // ---- Helper: download a file behind auth to the browser ----
 export async function downloadAuthedFile(url, filename) {
-  const res = await fetch(url, {
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-  })
+  const res = await authedFetch(url)
   if (!res.ok) throw new ApiError('تعذر تحميل الملف', res.status)
   const blob = await res.blob()
   const objectUrl = URL.createObjectURL(blob)

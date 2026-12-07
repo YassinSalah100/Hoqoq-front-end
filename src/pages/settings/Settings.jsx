@@ -136,6 +136,19 @@ function FirmLogoUploader({ logoUrl, onUploaded }) {
     const file = e.target.files?.[0]
     if (!file) return
     setLogoError(null)
+    // Mirror the backend rules (PNG/JPEG/WebP, max 5 MB) so the user gets a
+    // clear message instead of a generic server error.
+    const okType = /^image\/(png|jpe?g|pjpeg|webp)$/i.test(file.type) || /\.(png|jpe?g|jfif|webp)$/i.test(file.name)
+    if (!okType) {
+      setLogoError('الصيغة غير مدعومة — اختر صورة PNG أو JPG أو WebP')
+      if (inputRef.current) inputRef.current.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setLogoError('حجم الصورة أكبر من 5 ميجابايت')
+      if (inputRef.current) inputRef.current.value = ''
+      return
+    }
     setUploading(true)
     try {
       const formData = new FormData()
@@ -167,7 +180,7 @@ function FirmLogoUploader({ logoUrl, onUploaded }) {
       <div>
         <p className="text-sm font-medium text-ink-700 mb-1">شعار المكتب</p>
         <p className="text-xs text-ink-400 mb-2">اختياري — سيظهر في لوحة المكتب وفي قائمة المكاتب لدى المشرف العام</p>
-        <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+        <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" className="hidden" onChange={handleFileChange} />
         <Button
           type="button"
           variant="secondary"
